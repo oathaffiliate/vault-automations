@@ -1,0 +1,11 @@
+# personal data and runtime state: never commit
+config.json
+blackboard/class-map.json
+board-state.json
+filer-state.json
+state.json
+bb-cache.txt
+logs/
+dry-run/
+__pycache__/
+.secrets/
