@@ -1,11 +1,11 @@
-"""Sunday vault sweep — plain script, no AI. Task Scheduler runs it.
+"""Sunday vault sweep. This is a plain script with no AI. Task Scheduler runs it.
 
-  python sweep.py            real run: writes Weekly/ + Journals/To Sort.md, (no Discord)
-  python sweep.py --dry-run  writes everything under ./dry-run/, touches nothing else
+  python sweep.py            real run: write Weekly/ and Journals/To Sort.md
+  python sweep.py --dry-run  write all output to ./dry-run/ and change nothing else
 
-Writes ONLY: Weekly/<week> Weekly Overview.md, Weekly/.sweep-log.md, Journals/To Sort.md,
-state.json. #inbox belongs to filer.py. Never edits source notes. People notes are
-left for an AI pass ("sort my inbox") — items wait in To Sort.md until then.
+The script writes only these files: Weekly/<week> Weekly Overview.md, Weekly/.sweep-log.md,
+Journals/To Sort.md and state.json. filer.py files the notes. This script does not change source notes.
+People notes wait in To Sort.md for an AI pass ("sort my inbox").
 """
 import json, os, re, subprocess, sys
 from datetime import date, datetime, timedelta
@@ -22,14 +22,14 @@ CHECKED = re.compile(r"^\s*- \[x\] ", re.I)
 
 
 def week_bounds():
-    """The week containing tomorrow: run Sunday -> next week; run late Monday -> this week."""
+    """Return the week that contains tomorrow. A Sunday run gives next week. A late Monday run gives this week."""
     mon = date.today() + timedelta(days=1)
     mon -= timedelta(days=mon.weekday())
     return mon, mon + timedelta(days=6)
 
 
 def sections(text):
-    """{header: [lines]} for ## headers."""
+    """Return {heading: [lines]} for each ## heading."""
     out, cur = {}, None
     for line in text.splitlines():
         if line.startswith("## "):
@@ -41,7 +41,7 @@ def sections(text):
 
 
 def frontmatter(text, key):
-    m = re.search(rf"^{key}:[ \t]*\"?([^\"\n]*)\"?[ \t]*$", text, re.M)  # [ \t] so an empty field can't grab the next line
+    m = re.search(rf"^{key}:[ \t]*\"?([^\"\n]*)\"?[ \t]*$", text, re.M)  # Use [ \t] so an empty field does not take the next line.
     return m.group(1).strip() if m else ""
 
 
@@ -52,8 +52,8 @@ def previous_overview(mon):
 
 
 def carried(prev):
-    """Unchecked tasks from last week. Tasks -> Tasks once; anything already carried, or from an
-    old-format note, -> Stale. Assignment lines are dropped (Blackboard re-supplies them)."""
+    """Return the open tasks from last week. A task moves to Tasks one time. A task that moved before, or that is
+    from an old-format note, goes to Stale. Remove assignment lines: Blackboard supplies them again."""
     tasks, stale, done = [], [], 0
     if not prev:
         return tasks, stale, done
@@ -61,7 +61,7 @@ def carried(prev):
     secs = sections(text)
     wk = prev.name[:8]
     done = sum(1 for l in text.splitlines() if CHECKED.match(l))
-    if "Tasks" in secs:  # new format
+    if "Tasks" in secs:  # New format.
         for l in secs.get("Tasks", []):
             m = UNCHECKED.match(l)
             if m:
@@ -69,7 +69,7 @@ def carried(prev):
                 (stale if "(carried from" in item else tasks).append(
                     item if "(carried from" in item else f"{item} (carried from {wk})")
         stale += [UNCHECKED.match(l).group(1) for l in secs.get("Stale — keep or drop?", []) if UNCHECKED.match(l)]
-    else:  # legacy note: everything unchecked is 2+ weeks old by now
+    else:  # Old-format note: all open items are 2 or more weeks old.
         stale = [f"{m.group(1)} (from {wk})" for l in text.splitlines() if (m := UNCHECKED.match(l))]
     return tasks, stale, done
 
@@ -81,7 +81,7 @@ def journals_since(since):
 
 
 def from_journals(since):
-    """His own words from daily notes: unchecked to-dos, Notes lines, shipped/energy/sleep."""
+    """Return the user's text from daily notes: open to-dos, Notes lines, and the shipped, energy and sleep fields."""
     todos, notes, shipped, energy = [], [], [], []
     for p in journals_since(since):
         text = p.read_text(encoding="utf-8")
@@ -91,7 +91,7 @@ def from_journals(since):
         for l in secs.get("To do", []):
             if (m := UNCHECKED.match(l)):
                 todos.append(f"{m.group(1)} (from {link})")
-        # ## Notes lines are filed live by filer.py (2026-10-29), so the sweep no longer copies them to To Sort
+        # filer.py files ## Notes lines when they are written (since 2026-10-29). The sweep does not copy them to To Sort.
         if (s := frontmatter(text, "shipped")):
             shipped.append(f"{day}: {s}")
         e, sl = frontmatter(text, "energy"), frontmatter(text, "sleep")
@@ -101,7 +101,7 @@ def from_journals(since):
 
 
 def inbox_entries(archive, since):
-    """Archive lines captured after `since`."""
+    """Return the archive lines captured after `since`."""
     if not archive.exists():
         return []
     out, take = [], False
@@ -115,11 +115,11 @@ def inbox_entries(archive, since):
 
 
 MONTHS = {m: i for i, m in enumerate(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1)}
-HABITS = ("No more crunch", "Learn it", "Packaging")  # standing rules, not weekly picks
+HABITS = ("No more crunch", "Learn it", "Packaging")  # These are standing rules, not weekly picks.
 
 
 def parse_goals():
-    """[(track, section, title, line, [open sub-items], all_subs_done)] for unchecked top-level goals."""
+    """Return [(track, section, title, line, [open sub-items], all_subs_done)] for each open top-level goal."""
     p = VAULT / "GOALS.md"
     if not p.exists():
         return []
@@ -150,7 +150,7 @@ def deadline(text, today):
 
 
 def goal_actions(mon):
-    """3 picks: Cyber this-semester, Oath content, and one rotating goal. Plus suggested check-offs."""
+    """Return 3 picks: the Cyber semester goal, the Oath content goal and one goal that rotates. Also return suggested check-offs."""
     goals = [g for g in parse_goals() if not g[2].startswith(HABITS)]
     def first(track, sec):
         return next((g for g in goals if g[0].startswith(track) and g[1].startswith(sec)), None)
@@ -158,13 +158,13 @@ def goal_actions(mon):
     rest = [g for g in goals if g not in picks and not g[1].startswith("Parked") and not g[1].startswith("Ongoing")]
     due = sorted((int(re.search(r"(\d+) days", deadline(g[3], mon)).group(1)), i, g)
                  for i, g in enumerate(rest) if deadline(g[3], mon))
-    if due and due[0][0] <= 75:  # a deadline inside ~10 weeks takes the third slot until it's done
+    if due and due[0][0] <= 75:  # A goal with a deadline in the next 10 weeks gets the third pick until it is done.
         picks.append(due[0][2])
     elif rest:
-        picks.append(rest[mon.isocalendar()[1] % len(rest)])  # otherwise rotate weekly so nothing goes untouched
+        picks.append(rest[mon.isocalendar()[1] % len(rest)])  # If not, rotate each week, so each goal gets a turn.
     lines = []
     for g in filter(None, picks):
-        # first open sub-step; else the words right after the bold title, up to " — " or a "*(" note
+        # Use the first open sub-step. If there is none, use the text after the bold title, up to " — " or "*(".
         after = re.sub(r"^\*\*.+?\*\*:?\s*", "", g[3])
         action = g[4][0] if g[4] else re.split(r" — | \*\(", after.lstrip("— "))[0].strip(" .") or g[2]
         lines.append(f"- [ ] **{g[2]}** ({g[0]}) → {action}{deadline(g[3], mon)}")
@@ -173,7 +173,7 @@ def goal_actions(mon):
 
 
 def chapter_of_week(mon):
-    """Most-hit chapter in the last 7 days of dumps; otherwise rotate weekly. Title only (overview is mirrored)."""
+    """Return the title of the chapter used most in the last 7 days of notes. If there is none, rotate each week."""
     ch_dir = VAULT / "Mission/Chapters"
     titles = sorted(p.stem for p in ch_dir.glob("*.md") if "Contents" not in p.stem) if ch_dir.exists() else []
     if not titles:
@@ -208,24 +208,24 @@ def main():
     iso = mon.isocalendar()
     tag = f"{iso[0]}-W{iso[1]:02d}"
 
-    # 1. #inbox is owned by filer.py (real-time); the weekly sweep doesn't touch Discord.
+    # 1. filer.py files the notes when they are written. The sweep does not file them.
 
-    # 2. gather
+    # 2. Collect the data.
     assignments = subprocess.run([sys.executable, str(BB), mon.isoformat(), sun.isoformat()],
                                  capture_output=True, text=True, encoding="utf-8", check=True, timeout=300).stdout.strip().splitlines()
     prev = previous_overview(mon)
     tasks, stale, done_last = carried(prev)
     todos, notes, shipped, energy = from_journals(since)
-    dumps = []  # inbox items are filed live by filer.py
-    board = HERE / "board-state.json"  # ✅ in #assignments = already done
+    dumps = []  # filer.py files the notes.
+    board = HERE / "board-state.json"  # These assignments are done.
     done = set(json.loads(board.read_text(encoding="utf-8"))["done"]) if board.exists() else set()
-    key = lambda a: a.replace(" 🔴 BIG", "").split(" — ", 1)[-1].split(" (")[0]  # 'CS 101 · Quiz' (submitted.py's key)
+    key = lambda a: a.replace(" 🔴 BIG", "").split(" — ", 1)[-1].split(" (")[0]  # Key format 'CS 101 · Quiz', the same as submitted.py.
     assignments = [a.replace("- [ ] ", "- [x] ", 1) if key(a) in done or key(a).split(" · ", 1)[-1] in done else a
                    for a in assignments]
     big = [a.replace("- [ ] ", "") for a in assignments if "BIG" in a and a.startswith("- [ ]")]
 
-    # 3. To Sort (local only, Journals/ is never mirrored): raw notes + inbox for the AI/people pass
-    # journals are picked by edit time, so editing an old note would re-add its lines: skip anything already in To Sort
+    # 3. To Sort: raw notes for the AI pass (people notes). Journals/ stays on this PC.
+    # The script finds journals by edit time, so an edit to an old note can add its lines again. Skip lines that are in To Sort.
     seen = (VAULT / "Journals/To Sort.md").read_text(encoding="utf-8") if (VAULT / "Journals/To Sort.md").exists() else ""
     to_sort = [t for t in dict.fromkeys(notes + [f"{d} (#inbox)" for d in dumps]) if f"] {t}\n" not in seen + "\n"]
     if to_sort:
@@ -233,7 +233,7 @@ def main():
               ("" if (OUT / "Journals/To Sort.md").exists() else "# To Sort\nRaw notes + #inbox dumps waiting to be filed into People / Ideas. Say \"sort my inbox\" to Claude.\n")
               + f"\n## {tag} (swept {started:%a %m/%d})\n" + "\n".join(f"- [ ] {t}" for t in to_sort) + "\n", append=True)
 
-    # 4. weekly overview (mirrored to GitHub: no people content, no raw notes)
+    # 4. Weekly overview. Do not put people notes or raw notes in it.
     L = [f"# {tag} · {mon:%b %d} – {sun:%b %d}", f"*Swept {started:%a %m/%d %I:%M %p} by sweep.py.*", ""]
     if big:
         L += ["## 🔴 BIG", *[f"- {b}" for b in big], ""]
@@ -255,7 +255,7 @@ def main():
         L += ["## Stale — keep or drop?", *[f"- [ ] {s}" for s in stale], ""]
     overview = write(f"Weekly/{tag} Weekly Overview.md", "\n".join(L))
 
-    # 5. log, state, then (real run only) clear verified inbox messages
+    # 5. Write the log and the state.
     write("Weekly/.sweep-log.md",
           f"\n## {started:%Y-%m-%d %a %I:%M %p}{' — DRY RUN' if DRY else ''}\n- wrote {overview.relative_to(OUT)}\n"
           + ("- appended Journals/To Sort.md\n" if to_sort else "")
@@ -267,14 +267,14 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.stdout:  # None under pythonw (Task Scheduler)
+    if sys.stdout:  # sys.stdout is None under pythonw (Task Scheduler).
         sys.stdout.reconfigure(encoding="utf-8")
     if not DRY:
         from posts import wait_for_net
-        wait_for_net()  # PC just woke: Blackboard needs the network
+        wait_for_net()  # The PC just woke. Blackboard needs the network.
     try:
         main()
-    except Exception as e:  # runs windowless (pythonw): log it so the Plan's Heads up shows it
+    except Exception as e:  # The script runs with no window (pythonw). Log the error, so the Heads up section of the Plan shows it.
         from posts import log
         log(f"sweep FAILED: {e!r}")
         raise

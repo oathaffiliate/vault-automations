@@ -1,34 +1,40 @@
 # vault-automations
 
-Local scripts that run my school week from an Obsidian vault. Every 15 minutes they build a daily plan from my Blackboard due dates, mark work done from submission emails, file my quick notes into the right places, and write a weekly overview every Sunday. Everything runs on my own PC through Windows Task Scheduler. No vault data leaves the machine.
+These scripts run my school week from an Obsidian vault. Every 15 minutes, they do these tasks:
 
-Built with Claude Code as a pair programmer. The design decisions are mine: local-only, scheduled, fail-safe, no cloud sync of personal notes.
+- Write a daily plan from my Blackboard due dates.
+- Mark work done from the submission emails.
+- File my quick notes in the correct pages.
 
-## What it does
+Every Sunday, they write a weekly overview. All scripts run on my PC through Windows Task Scheduler. No vault data leaves the PC.
 
-| Script | Runs | Job |
+I used Claude Code as a pair programmer. I made the design decisions: the scripts run only on my PC, run on a schedule, fail safely, and do not sync personal notes to a cloud service.
+
+## What the scripts do
+
+| Script | Runs | Task |
 |---|---|---|
-| `posts.py home` | every 15 min | Writes `## Plan` in today's daily note: what's due today and tomorrow, big items in the next 14 days, my week plan, health warnings. Keeps boxes I tick. From 10 PM it also pre-builds tomorrow's note so it syncs to my phone even if the PC is off. |
-| `submitted.py` | called by posts.py | Reads Blackboard "submitted" receipts and "new grade" digests from classic Outlook (local COM, no tokens) and marks those assignments done. |
-| `blackboard/bb_assignments.py` | called by posts.py / sweep.py | Pulls the Blackboard calendar feed (.ics) and prints assignments with class, points and a BIG flag (2x the class median, or exam/final/project names). |
-| `blackboard/gradebook.js` + `mark_done.py` | on demand | Reads my own gradebook in a logged-in browser tab: what I submitted (emails miss some) and what is graded 0 with no submission (missing work). |
-| `filer.py` | every 15 min | Files one-line notes from the daily note into people/ideas/books/notes pages. A no-tools Claude call only answers "where does this go"; the script does every write, verifies it, and tags the line in place. Verbatim safety archive for 30 days. |
-| `sweep.py` | Sundays | Writes the weekly overview: big items, assignments with done marks, carried tasks, stale tasks. |
+| `posts.py home` | every 15 min | Writes `## Plan` in today's daily note: items due today and tomorrow, big items in the next 14 days, my week plan, and health warnings. Keeps the boxes that I tick. From 10 PM, it also writes tomorrow's note, so the note syncs to my phone when the PC is off. |
+| `submitted.py` | from posts.py | Reads Blackboard "submitted" receipts and "new grade" digests in classic Outlook (local COM, no tokens). Marks those assignments done. |
+| `blackboard/bb_assignments.py` | from posts.py and sweep.py | Reads the Blackboard calendar feed (.ics). Prints each assignment with its class, points and a BIG flag. An item is big if it is worth 2x the class median or more, or if its name contains midterm, final, exam, proposal, paper or presentation. |
+| `blackboard/gradebook.js` + `mark_done.py` | when I start it | Reads my gradebook in a browser tab where I am logged in. Finds the work that I submitted (the emails miss some) and the items with a grade of 0 and no submission (missing work). |
+| `filer.py` | every 15 min | Files one-line notes from the daily note into people, ideas, books and notes pages. A Claude call with no tools gives only the destination of each note. The script does all writes, verifies each write, and tags the line in place. A safety archive keeps the exact text for 30 days. |
+| `sweep.py` | Sundays | Writes the weekly overview: big items, assignments with done marks, tasks moved from last week, and old tasks. |
 
-## Design choices
+## Design decisions
 
-- Local only. The vault never goes to git or a cloud service; only the phone gets it through Obsidian Sync.
-- Fail loud, not wrong. If Blackboard is down the plan uses the last good pull and says so. Script errors and a missed Sunday sweep show up in the plan's "Heads up" section instead of failing silently.
-- Never edit my own writing. Scripts own their sections (`## Plan`, the calendar page); everything else is append-only or tag-only.
-- Plain Python standard library, plus `pywin32` for Outlook.
+- Local only. The vault does not go to git or a cloud service. Only my phone gets it, through Obsidian Sync.
+- Fail loudly, not silently. If Blackboard is down, the plan uses the last good pull and shows a warning. Script errors and a missed Sunday sweep show in the "Heads up" section of the plan.
+- Do not change my writing. The scripts own their sections (`## Plan` and the calendar page). In all other text, the scripts only append lines or add tags.
+- Use the Python standard library, plus `pywin32` for Outlook.
 
 ## Setup (Windows)
 
-1. Python 3.11+ and `pip install pywin32`.
-2. Set `VAULT_PATH` to your vault folder. Optional: `BLACKBOARD_HOST`, `BLACKBOARD_SENDER`.
-3. Put your Blackboard calendar feed URL in `~/.secrets/blackboard-ics.txt` (Blackboard → Calendar → gear → Get calendar feed). Treat it like a password.
-4. Copy `config.example.json` to `config.json` (people aliases for the filer) and build `blackboard/class-map.json` (gradebook column id → class + points; see `class-map.example.json`).
-5. Schedule with `pythonw.exe` (no console window, so closing a window can't kill a run):
+1. Install Python 3.11 or later. Run `pip install pywin32`.
+2. Set `VAULT_PATH` to your vault folder. Optional: set `BLACKBOARD_HOST` and `BLACKBOARD_SENDER`.
+3. Put your Blackboard calendar feed URL in `~/.secrets/blackboard-ics.txt` (Blackboard → Calendar → gear → Get calendar feed). Keep this URL secret, like a password.
+4. Copy `config.example.json` to `config.json` (people aliases for the filer). Make `blackboard/class-map.json`, which maps each gradebook column id to a class and points. See `class-map.example.json`.
+5. Schedule the scripts with `pythonw.exe`. It opens no console window, so a closed window cannot stop a run:
    ```
    schtasks /create /tn "today note" /sc minute /mo 15 /tr "pythonw.exe C:\path\posts.py home"
    schtasks /create /tn "inbox filer" /sc minute /mo 15 /tr "pythonw.exe C:\path\filer.py"
@@ -37,10 +43,10 @@ Built with Claude Code as a pair programmer. The design decisions are mine: loca
 
 ## Tests
 
-`python -m unittest discover tests` checks the assignment-key logic that every part depends on.
+Run `python -m unittest discover -s tests`. The tests check the assignment-key logic. All scripts use this logic.
 
 ## Limits
 
-- Classic Outlook (COM) only; the new Outlook has no COM.
-- The calendar feed has no class names, so the class map needs a refresh when professors add items.
-- Built for one person's vault layout; folder names are constants at the top of each script.
+- The scripts work only with classic Outlook (COM). The new Outlook has no COM.
+- The calendar feed has no class names. Update the class map when professors add items.
+- The scripts are made for one vault layout. The folder names are constants at the top of each script.

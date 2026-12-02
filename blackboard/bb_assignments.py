@@ -1,9 +1,9 @@
-"""List Blackboard assignments due in a date window as an Obsidian checkbox list.
+"""Print the Blackboard assignments due in a date range as an Obsidian checkbox list.
 
 Usage: python bb_assignments.py 2026-10-19 2026-11-01
-Feed URL is read from ~/.secrets/blackboard-ics.txt (never print it).
-Class names come from class-map.json next to this script: {"845572": {"class": "CS 101", "points": 50}, ...}
-Missing ids fall back to PATTERNS, then "(class?)".
+The script reads the feed URL from ~/.secrets/blackboard-ics.txt. Do not print the URL.
+Class names come from class-map.json in this folder: {"845572": {"class": "CS 101", "points": 50}, ...}
+For an id that is not in the map, the script uses PATTERNS, then "(class?)".
 """
 import json, re, sys, urllib.request
 from datetime import datetime
@@ -13,14 +13,14 @@ HERE = Path(__file__).parent
 FEED = Path.home() / ".secrets" / "blackboard-ics.txt"
 MAP = HERE / "class-map.json"
 
-# Name-pattern fallback for items added after the map was built. Update each semester.
+# Name patterns for items added after you built the map. Update them each semester.
 PATTERNS = [
-    (r"Virtual Lab|Quiz: Chapter", "CS 101"),  # examples: name patterns of your own courses
+    (r"Virtual Lab|Quiz: Chapter", "CS 101"),  # Examples. Use name patterns from your own courses.
     (r"Exercise \d|Homework [A-Z]", "CS 201"),
 ]
 BIG_NAMES = r"Midterm|Final|Exam|Proposal|Paper|Presentation"
-BIG_RATIO = 2  # big = worth at least 2x the median item in its class
-SKIP_NAMES = r"^Professionalism Week"  # the prof fills these in, not him
+BIG_RATIO = 2  # An item is big if it is worth 2x or more the median item in its class.
+SKIP_NAMES = r"^Professionalism Week"  # The professor fills in these items.
 
 
 def events(text):
@@ -29,14 +29,14 @@ def events(text):
         s = re.search(r"\nSUMMARY[^:]*:(.*)", e)
         d = re.search(r"\nDTSTART[^:]*:(\d{8})(?:T(\d{4}))?", e)
         u = re.search(r"GradableItem-_(\d+)_1", e)
-        if s and d and u:  # skip class meetings; only gradable items
+        if s and d and u:  # Skip class meetings. Use only items with a grade.
             yield d.group(1), d.group(2) or "2359", u.group(1), s.group(1).strip().replace("\\,", ",")
 
 
 def main(start, end):
     url = FEED.read_text().strip()
     text = urllib.request.urlopen(url, timeout=60).read().decode("utf-8", "ignore")
-    if "BEGIN:VCALENDAR" not in text:  # login page / outage: fail, so nobody sees "nothing due" by mistake
+    if "BEGIN:VCALENDAR" not in text:  # A login page or an outage: fail, so the Plan does not show "nothing due" by mistake.
         raise RuntimeError("Blackboard feed did not return a calendar")
     cmap = json.loads(MAP.read_text()) if MAP.exists() else {}
     by_cls = {}

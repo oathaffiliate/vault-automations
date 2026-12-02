@@ -1,4 +1,4 @@
-"""Add "CLASS · name" keys (one per line on stdin) to board-state.json "done". Prints how many were new."""
+"""Add "CLASS · name" keys (one per line on stdin) to "done" in board-state.json. Print the number of new keys."""
 import json, sys
 from pathlib import Path
 

@@ -1,4 +1,4 @@
-"""Fills ## Plan in today's daily note. Plain script, no AI. Task "oth today note" runs it every 15 min.
+"""Write the ## Plan section of today's daily note. This is a plain script with no AI. Task Scheduler runs it every 15 minutes.
 
   python posts.py home
 
@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 VAULT = Path(os.environ.get("VAULT_PATH", Path.home() / "vault"))
 BB = HERE / "blackboard/bb_assignments.py"
-BB_CACHE = HERE / "bb-cache.txt"  # last good Blackboard pull, used when Blackboard or Wi-Fi is down
+BB_CACHE = HERE / "bb-cache.txt"  # The last good Blackboard pull. The Plan uses it when Blackboard or Wi-Fi is down.
 CALENDAR = VAULT / "0 Cyber & School/Assignments.md"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TODAY = date.today()
@@ -25,7 +25,7 @@ def log(msg):
 
 
 def wait_for_net(minutes=20):
-    """PC just woke: Wi-Fi isn't up yet. sweep.py uses this too."""
+    """Wait for the network after the PC wakes. Return False after `minutes`. sweep.py also uses this."""
     for _ in range(minutes * 2):
         try:
             socket.getaddrinfo(os.environ.get("BLACKBOARD_HOST", "blackboard.example.edu"), 443)
@@ -36,7 +36,7 @@ def wait_for_net(minutes=20):
 
 
 def safe(fn, *a, default=None):
-    """Run a side part of the Plan; if it breaks, log it and keep going so the Plan still gets written."""
+    """Run one part of the Plan. If it fails, log the error and continue, so the script still writes the Plan."""
     try:
         return fn(*a)
     except Exception as e:
@@ -56,21 +56,22 @@ DONE = set()
 
 
 def checked(row, ov):
-    """row = 'Thu 10/22 · 11:59 PM — CS 101 · Quiz (20 pts)'. Done if 'CS 101 · Quiz' is in DONE, or its bare name
-    (old reactions), or '(class?) · Quiz' (ticked before the class map knew it), or it's ticked in the weekly note."""
+    """Return True if the assignment in `row` is done. Example row: 'Thu 10/22 · 11:59 PM — CS 101 · Quiz (20 pts)'.
+    The row is done when DONE has 'CS 101 · Quiz', the bare name (old keys), or '(class?) · Quiz'
+    (ticked before the class map had the item), or when the weekly note has the row ticked."""
     row = row.replace(" 🔴 BIG", "")
     name = row.split(" · ", 2)[-1].split(" (")[0]
     k = keyed(row)
     if k in DONE or name in DONE or f"(class?) · {name}" in DONE:
         return True
-    hit = re.compile(re.escape(name) + r"(?![\w])")  # 'Quiz 1' must not match 'Quiz 10'
+    hit = re.compile(re.escape(name) + r"(?![\w])")  # Do not let 'Quiz 1' match 'Quiz 10'.
     return any(hit.search(l) for l in ov.splitlines() if re.match(r"^\s*- \[x\]", l, re.I))
 
 
 @cache
 def bb_rows():
-    """One Blackboard pull per run, this Monday through 240 days out (Plan + Assignments.md share it).
-    Returns (rows, pulled_at). Blackboard down or Wi-Fi off → the last good pull from bb-cache.txt."""
+    """Pull Blackboard one time per run, from this Monday to 240 days ahead. The Plan and Assignments.md use the same pull.
+    Return (rows, pulled_at). If Blackboard or Wi-Fi is down, return the last good pull from bb-cache.txt."""
     mon = date.today() - timedelta(days=date.today().weekday())
     try:
         out = subprocess.run([sys.executable, str(BB), mon.isoformat(), (mon + timedelta(days=240)).isoformat()],
@@ -89,7 +90,7 @@ def bb_rows():
 
 
 def content_action():
-    """The item furthest right on Creative/Content Pipeline.md (Posted excluded) + that stage's '> next:' moves."""
+    """Return the item in the furthest-right column of Creative/Content Pipeline.md (not Posted) and the '> next:' moves of that column."""
     p = VAULT / "Creative/Content Pipeline.md"
     if not p.exists():
         return None
@@ -103,8 +104,8 @@ def content_action():
 
 
 def advance_content(done):
-    """Main move of the current video ticked (in `done`) → cut it and its sub-lines into the next column.
-    From Ready to post it becomes a row in the Posted table. Low-drive ticks don't move it."""
+    """When the main move of the current video is in `done`, move the video and its sub-lines to the next column.
+    From Ready to post, the video becomes a row in the Posted table. Low-drive ticks do not move it."""
     p = VAULT / "Creative/Content Pipeline.md"
     if not (c := content_action()):
         return
@@ -125,7 +126,7 @@ def advance_content(done):
     block = lines[at:end]
     del lines[at:end]
     t = next(i for i, l in enumerate(lines) if l.startswith("### ") and l[4:].strip() == nxt)
-    if nxt == "Posted":  # table row after the |---| line; he fills views/subs/CTR
+    if nxt == "Posted":  # Add a table row after the |---| line. The user fills in views, subs and CTR.
         t = next(i for i in range(t, len(lines)) if lines[i].startswith("|---"))
         block = [f"| {TODAY:%m/%d} | {title} | | | |\n"]
     elif t + 1 < len(lines) and lines[t + 1].startswith("> "):
@@ -140,12 +141,12 @@ def note_path(d):
 
 
 TODO_SEC = re.compile(r"(?ms)^## To do\n.*?(?=^#{1,2} |^×|\Z)")
-ASSIGNMENT = re.compile(r"^(?:[A-Z]{2,4} \d{3}|\(class\?\)) · .+ — (tonight|tmrw|\w{3} \d\d/\d\d \(\d+d\))( \d{1,2}:\d\d [AP]M)?( · BIG)?$")  # a Plan row
+ASSIGNMENT = re.compile(r"^(?:[A-Z]{2,4} \d{3}|\(class\?\)) · .+ — (tonight|tmrw|\w{3} \d\d/\d\d \(\d+d\))( \d{1,2}:\d\d [AP]M)?( · BIG)?$")  # This is a Plan row.
 
 
 def carry_todos(body, days=7):
-    """Move unchecked to-dos from the last `days` daily notes' ## To do into today's. Old line becomes '- [>]' (moved).
-    Only ## To do is read, and Plan-style assignment rows are skipped: Plan rebuilds those from Blackboard + receipts."""
+    """Move open to-dos from ## To do in the last `days` daily notes to today's note. Mark each old line '- [>]' (moved).
+    Read only ## To do. Skip assignment rows: the Plan builds those again from Blackboard and the receipts."""
     have = set(re.findall(r"(?m)^\s*- \[.\] (.+\S)", body))
     moved = []
 
@@ -157,7 +158,7 @@ def carry_todos(body, days=7):
 
     for i in range(days, 0, -1):
         p = note_path(TODAY - timedelta(days=i))
-        if not p.exists() or p.stat().st_mtime > time.time() - 180:  # skip a note he's typing in
+        if not p.exists() or p.stat().st_mtime > time.time() - 180:  # Skip a note that the user is typing in.
             continue
         old = p.read_text(encoding="utf-8")
         new = TODO_SEC.sub(lambda s: re.sub(r"(?m)^(\s*)- \[ \] (.+\S)", move, s.group(0)), old)
@@ -171,12 +172,12 @@ def carry_todos(body, days=7):
     return body
 
 
-PLAN = re.compile(r"(?ms)^#{1,3} Plan\n(.*?)(?=^#{1,2} |\Z)")  # any # level (a stray "# Plan" once spawned a 2nd Plan); the script owns this whole section; ticks inside it are kept
+PLAN = re.compile(r"(?ms)^#{1,3} Plan\n(.*?)(?=^#{1,2} |\Z)")  # Match any heading level (a stray "# Plan" once made a second Plan). The script owns this section. Keep the ticks in it.
 CHAPTERS = VAULT / "Mission/Chapters"
 
 
 def due_date(row):
-    """'Thu 10/22 · ...' → date. The feed has no year: pick the one nearest today, so Dec → Jan rolls over."""
+    """Convert 'Thu 10/22 · ...' to a date. The feed has no year, so use the year that puts the date nearest to today (Dec to Jan works)."""
     m = re.match(r"\w{3} (\d{2})/(\d{2})", row)
     if not m:
         return None
@@ -189,31 +190,31 @@ def due_date(row):
 
 
 def keyed(row):
-    """'Thu 10/29 · 11:59 PM — CS 201 · Quiz 7 (10 pts) 🔴 BIG' → 'CS 201 · Quiz 7' (the key in DONE)."""
+    """Return the DONE key of a row: 'Thu 10/29 · 11:59 PM — CS 201 · Quiz 7 (10 pts) 🔴 BIG' gives 'CS 201 · Quiz 7'."""
     return row.replace(" 🔴 BIG", "").split(" — ", 1)[-1].split(" (")[0]
 
 
 def tick_key(text):
-    """A ticked line → its DONE key. Drops ~~, the Tasks plugin's '✅ 2026-11-15' / '📅 …' stamps, and ' — when'."""
+    """Return the DONE key of a ticked line. Remove ~~, the Tasks plugin stamps ('✅ 2026-11-15', '📅 …') and ' — when'."""
     text = re.sub(r"\s*[✅📅]\s*\d{4}-\d{2}-\d{2}", "", text.replace("~~", ""))
     return text.split(" — ")[0].strip()
 
 
 def ticked_by_hand(body):
-    """Boxes he ticked inside the Plan block → DONE, so the rebuild keeps them crossed out."""
+    """Add the boxes ticked in the Plan section to DONE, so the next build keeps them crossed out."""
     m = PLAN.search(body)
     return [tick_key(t) for t in re.findall(r"(?m)^- \[x\] (.+)$", m.group(1) if m else "", re.I)]
 
 
 def ticked_in_calendar():
-    """Boxes he ticked in Assignments.md → DONE."""
+    """Add the boxes ticked in Assignments.md to DONE."""
     if not CALENDAR.exists():
         return []
     return [tick_key(t) for t in re.findall(r"(?m)^- \[x\] (.+)$", CALENDAR.read_text(encoding="utf-8"), re.I)]
 
 
 def remember():
-    """One chapter or video note a day: its Do this / Takeaway line (else its opening), so the words come back on their own."""
+    """Return one line a day from a chapter or video note: its Do this or Takeaway line, or its first line. This shows old notes again."""
     ch = sorted([p for p in CHAPTERS.glob("*.md") if not p.stem.startswith("ō")]
                 + [p for p in (VAULT / "Creative/Video/Video Notes").glob("*.md") if "[!tip] Takeaway" in p.read_text(encoding="utf-8")])
     if not ch:
@@ -223,16 +224,16 @@ def remember():
     m = re.search(r"(?m)^> \[!tip\][^\n]*\n> (.+)$", t) or re.search(r"(?m)^(?:> )?\*(.+)\*\s*$", t)
     if not m:
         return None
-    line = m.group(1).strip()  # long Do-this: first sentence only; short ones ("record. document. ...") stay whole
+    line = m.group(1).strip()  # Use only the first sentence of a long Do this line. Keep short lines ("record. document. ...") whole.
     return f"{line if len(line) <= 90 else re.split(r'(?<=[.!?]) ', line)[0]} · [[{p.stem}]]"
 
 
 QUESTIONS = VAULT / "Claude Workspace/Seeds.md"
-THINK = "%%think%%"  # hidden Obsidian comment marking the day's question lines in ## Notes; filer.py skips them and reads them as context
+THINK = "%%think%%"  # A hidden Obsidian comment marks the question lines of the day in ## Notes. filer.py does not file them. It reads them as context.
 
 
 def think_question():
-    """One seed (a line to ponder, not a question) a day from Seeds.md, themes interleaved so back-to-back days differ."""
+    """Return one seed a day from Seeds.md. A seed is a line to think about, not a question. Mix the themes, so two days in a row are different."""
     if not QUESTIONS.exists():
         return None
     by = {}
@@ -243,12 +244,12 @@ def think_question():
     if not flat:
         return None
     ch, q = flat[TODAY.toordinal() % len(flat)]
-    link = f" · [[{ch}]]" if (CHAPTERS / f"{ch}.md").exists() else ""  # seed theme = chapter name
+    link = f" · [[{ch}]]" if (CHAPTERS / f"{ch}.md").exists() else ""  # The theme of a seed is a chapter name.
     return f"*{q}*{link} {THINK}\n\n- "
 
 
 def throwback():
-    """A line he wrote in ō.md about 30 days ago (within a day of that), else an older one by rotation."""
+    """Return a line from ō.md written about 30 days ago (plus or minus one day). If there is none, rotate through older lines."""
     p = VAULT / "Mission/ō.md"
     if not p.exists():
         return None
@@ -269,7 +270,7 @@ def throwback():
 
 
 def contents():
-    """Mission/Chapters/ō — Contents.md: every chapter, newest stress point first, opening line + its Do-this."""
+    """Write Mission/Chapters/ō — Contents.md: all chapters, newest first, each with its first line and its Do this line."""
     rows = []
     for p in CHAPTERS.glob("*.md"):
         if p.stem.startswith("ō"):
@@ -285,13 +286,13 @@ def contents():
     (CHAPTERS / "ō — Contents.md").write_text("\n".join(L), encoding="utf-8")
 
 
-NEVER_OPEN = set(filter(None, os.environ.get("NEVER_OPEN", "").split(",")))  # e.g. a notes file that holds keys
+NEVER_OPEN = set(filter(None, os.environ.get("NEVER_OPEN", "").split(",")))  # For example, a note that contains keys.
 SKIP = (".obsidian", ".trash", ".archive", "Journals/20", "attachments", ".pytest_cache")
 
 
 def vault_index():
-    """Claude Workspace/vault-index.md: every note outside the dailies with its first real line, so Claude can
-    find anything in one read. Notes named in NEVER_OPEN are listed by name only, never opened."""
+    """Write Claude Workspace/vault-index.md: all notes that are not daily notes, each with its first real line.
+    Claude reads this one file to find a note. The script lists NEVER_OPEN notes by name only and never opens them."""
     L = ["# Vault index", "*Rebuilt hourly by posts.py. For Claude: read this first, then open only the notes you need.*", ""]
     for folder in sorted({p.parent for p in VAULT.rglob("*.md")}, key=lambda f: f.as_posix().lower()):
         rel = folder.relative_to(VAULT).as_posix()
@@ -305,7 +306,7 @@ def vault_index():
                 body = re.sub(r"\A---\n.*?\n---\n", "", n.read_text(encoding="utf-8", errors="ignore"), flags=re.S)
                 first = next((re.sub(r"[#*>\[\]!]|^- ", "", l).strip() for l in body.splitlines()
                               if re.sub(r"[#*>\[\]!-]", "", l).strip() and "http" not in l
-                              and not re.fullmatch(r"\s*#\w+\s*", l)), "")[:90]  # skip embeds/links and bare #tags
+                              and not re.fullmatch(r"\s*#\w+\s*", l)), "")[:90]  # Skip embeds, links and lines that are only #tags.
                 if " " not in first and len(first) >= 8 and re.search(r"\d", first) and re.search(r"[^\w./:-]", first):
                     first = "(first line hidden: looks like a password)"
             L.append(f"- [[{n.stem}]]" + (f" — {first}" if first and first.lower() != n.stem.lower() else ""))
@@ -314,14 +315,14 @@ def vault_index():
 
 
 def due_time(row):
-    """'Thu 11/19 · 04:45 PM — …' → '4:45 PM', or '' for the usual 11:59 PM."""
+    """Return the due time of a row ('Thu 11/19 · 04:45 PM — …' gives '4:45 PM'). Return '' for the usual 11:59 PM."""
     t = row.split(" · ", 2)[1].split(" — ")[0].lstrip("0")
     return "" if t == "11:59 PM" else t
 
 
 def assignment_calendar(start, ov):
-    """Assignments.md: every assignment from this Monday to the end of the feed, by week and day. Rebuilt each run."""
-    if CALENDAR.exists() and CALENDAR.stat().st_mtime > time.time() - 180:  # he's ticking boxes: try next run
+    """Write Assignments.md: all assignments from this Monday to the end of the feed, by week and day. Each run writes it again."""
+    if CALENDAR.exists() and CALENDAR.stat().st_mtime > time.time() - 180:  # The user is ticking boxes. Try again on the next run.
         return
     rows, _ = bb_rows()
     days = {}
@@ -336,17 +337,17 @@ def assignment_calendar(start, ov):
         L.append(f"\n### {d:%a %m/%d}" + (" (today)" if d == start else ""))
         for r in days[d]:
             t = f"{keyed(r)} — {r.split(' · ')[1].split(' — ')[0].lstrip('0')}" + (" · BIG" if "BIG" in r else "")
-            L.append((f"- [x] ~~{t}~~" if checked(r, ov) else f"- [ ] {t}") + f" 📅 {d.isoformat()}")  # 📅 = Tasks plugin due date, so the daily note can query it with the PC off
+            L.append((f"- [x] ~~{t}~~" if checked(r, ov) else f"- [ ] {t}") + f" 📅 {d.isoformat()}")  # 📅 is the Tasks plugin due date. The daily note can query it when the PC is off.
     CALENDAR.write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
 def sync_receipts():
-    """Blackboard "Assessment submitted" emails in classic Outlook → done. Own process with a time limit:
-    a stuck Outlook can't hold up the Plan."""
+    """Mark items done from the Blackboard "Assessment submitted" emails in classic Outlook. Run in a separate process
+    with a time limit, so a stuck Outlook cannot stop the Plan."""
     try:
         r = subprocess.run([sys.executable, str(HERE / "submitted.py")], capture_output=True, text=True, timeout=120,
                            creationflags=NO_WINDOW)
-    except subprocess.TimeoutExpired:  # Outlook busy or starting up: the next run (15 min) retries, not an error
+    except subprocess.TimeoutExpired:  # Outlook is busy or starting. This is not an error: the next run (in 15 minutes) tries again.
         log("sync_receipts skipped: Outlook did not answer in 120 s")
         return
     if r.returncode:
@@ -360,7 +361,7 @@ def said_yesterday(start):
 
 
 def content_boxes():
-    """Each stage move of the current video is a box, keyed by video so the next video starts unticked."""
+    """Make one box for each stage move of the current video. The key includes the video, so the next video starts with no ticks."""
     if not (c := content_action()):
         return []
     name, steps = c.split(" → ", 1)
@@ -372,8 +373,9 @@ def content_boxes():
 
 
 def week_boxes(start, skip):
-    """Claude Workspace/Week Plan.md: lines under '## YYYY-MM-DD' for `start`, plus earlier days' lines not yet done
-    (marked carried; Blackboard items only). Key = text before ' — ', so Blackboard items use their 'CLASS · name' key. Skips keys in `skip`."""
+    """Return the lines under '## YYYY-MM-DD' for `start` in Claude Workspace/Week Plan.md. Also return open Blackboard
+    lines from earlier days, marked carried. The key is the text before ' — ', so Blackboard items use their
+    'CLASS · name' key. Skip the keys in `skip`."""
     p = VAULT / "Claude Workspace/Week Plan.md"
     if not p.exists():
         return []
@@ -393,7 +395,7 @@ def week_boxes(start, skip):
 
 
 def site_boxes():
-    """First open line of Creative/Site oth/Site Next.md not ticked in a Plan → one 'Site: …' box."""
+    """Return one 'Site: …' box: the first line of Creative/Site oth/Site Next.md that is not ticked in a Plan."""
     p = VAULT / "Creative/Site oth/Site Next.md"
     if not p.exists():
         return []
@@ -404,7 +406,7 @@ def site_boxes():
 
 
 def health(rows, start):
-    """Problems he should see at 8 AM instead of trusting a wrong Plan. Empty when all is well."""
+    """Return the problems the user must see in the morning, so a wrong Plan does not look correct. Return an empty list when there are no problems."""
     out = []
     if (n := sum("(class?)" in r for r in rows if (due_date(r) or start) >= start)):
         out.append(f'- {n} upcoming {"item shows" if n == 1 else "items show"} (class?): tell Claude "refresh class map"')
@@ -422,20 +424,20 @@ def health(rows, start):
 
 
 def home(day=None):
-    """Fills ## Plan in today's daily note (owns the whole section; boxes he ticks are kept) and carries open to-dos in.
-    Local only; Obsidian Sync carries it to the phone. From 10 PM on, each run also builds tomorrow's note + Plan,
-    so it's on the phone in the morning even if the PC is shut down overnight."""
+    """Write ## Plan in today's daily note and move open to-dos in. The script owns the section and keeps ticked boxes.
+    The script runs only on this PC. Obsidian Sync sends the note to the phone. From 10 PM, each run also writes
+    the note and Plan for tomorrow, so the phone has them in the morning when the PC is off."""
     global TODAY, DONE
     start = TODAY = day or date.today()
-    ahead = start != date.today()  # tomorrow's pre-build: Plan only, no to-do carry / content move / calendar
+    ahead = start != date.today()  # Tomorrow's build: write the Plan only. Do not move to-dos, move content or write the calendar.
     if not ahead:
         safe(contents)
         safe(vault_index)
     p = note_path(start)
-    if not p.exists():  # same file Obsidian's Daily Notes would make, from the same template
+    if not p.exists():  # Make the same file that Obsidian Daily Notes makes, from the same template.
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text((VAULT / "Journals/Daily Note Template.md").read_text(encoding="utf-8"), encoding="utf-8")
-    elif p.stat().st_mtime > time.time() - 180:  # he's typing in it: try next run
+    elif p.stat().st_mtime > time.time() - 180:  # The user is typing in it. Try again on the next run.
         return
     body = p.read_text(encoding="utf-8")
     state = json.loads(BOARD.read_text(encoding="utf-8")) if BOARD.exists() else {"posted": {}, "done": []}
@@ -448,13 +450,13 @@ def home(day=None):
     ov = overview()
     rows, stale = bb_rows()
 
-    # today + tomorrow only; the whole semester lives in Assignments.md. Done ones stay, crossed out
+    # Show today and tomorrow only. Assignments.md has the full semester. Keep done items, crossed out.
     due = []
     for r in rows:
         d = due_date(r)
         if d and start <= d <= start + timedelta(days=1):
             due.append((d, r, checked(r, ov)))
-    S = []  # (heading, lines): each part of the Plan is its own ### section so it reads in pieces
+    S = []  # (heading, lines): each part of the Plan has its own ### section, so it is easy to read.
 
     def sec(head, lines):
         if lines:
@@ -467,8 +469,8 @@ def home(day=None):
         t = f"{keyed(r)} — {'tonight' if d == start else 'tmrw'}" + (f" {due_time(r)}" if due_time(r) else "") \
             + (" · BIG" if "BIG" in r else "")
         L.append(f"- [x] ~~{t}~~" if done else f"- [ ] {t}")
-    # three tiers, by what he does with each: do it today (boxes) → know it's coming (list) → read it (quiet callout)
-    # 12/1/2026: video pipeline paused (he asked); site + branding moves show instead. Swap back to resume videos.
+    # Three levels: do today (boxes), know what comes next (list), read (callout).
+    # 12/1/2026: the video pipeline is paused. Site and branding moves show instead. Remove the comments below to start videos again.
     # if not ahead:
     #     safe(advance_content, DONE)
     # L += safe(content_boxes, default=[])
@@ -488,13 +490,13 @@ def home(day=None):
 
     if (m := PLAN.search(body)):
         body = body[:m.start()] + block + body[m.end():]
-    else:  # older notes made from the old template: Plan goes above everything after the frontmatter
+    else:  # Notes from the old template: put the Plan after the frontmatter, above all other text.
         fm = re.match(r"---\n.*?\n---\n", body, re.S)
         cut = fm.end() if fm else 0
         body = body[:cut] + block + body[cut:]
     if THINK not in body and (n := re.search(r"(?ms)^## Notes\n.*?(?=^## |\Z)", body)) and (q := safe(think_question)):
-        # seed goes at the bottom of Notes, under his quick jots
-        body = body[:n.start()] + n.group(0).rstrip("\n") + f"\n\n---\n\n{q}\n\n" + body[n.end():]  # --- = divider between jots and seed
+        # Put the seed at the bottom of ## Notes, below the user's quick notes.
+        body = body[:n.start()] + n.group(0).rstrip("\n") + f"\n\n---\n\n{q}\n\n" + body[n.end():]  # --- divides the quick notes from the seed.
     if not ahead:
         body = safe(carry_todos, body, default=body)
     p.write_text(body, encoding="utf-8")
@@ -509,7 +511,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] != ["home"]:
         sys.exit("usage: python posts.py home")
     try:
-        wait_for_net(2)  # just woke: give Wi-Fi 2 min, then go on with the cached Blackboard list
+        wait_for_net(2)  # The PC just woke. Wait 2 minutes for Wi-Fi, then use the cached Blackboard list.
         home()
         log("home ok")
     except Exception as e:
