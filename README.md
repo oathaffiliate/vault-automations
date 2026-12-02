@@ -10,6 +10,14 @@ Every Sunday, they write a weekly overview. All scripts run on my PC through Win
 
 I used Claude Code as a pair programmer. I made the design decisions: the scripts run only on my PC, run on a schedule, fail safely, and do not sync personal notes to a cloud service.
 
+## Who can use this
+
+I made these scripts for my own vault. They expect my folder names, my daily note format and my note types.
+
+- You can use `blackboard/bb_assignments.py` with any Blackboard account. You need only your calendar feed URL. Use `blackboard/class_map.js` to add the class names and points.
+- You can use `submitted.py` if you use Windows, classic Outlook and Blackboard email receipts.
+- `posts.py`, `filer.py` and `sweep.py` need a vault with the same layout as mine. Use them as examples. To use them, change the folder constants at the top of each script.
+
 ## What the scripts do
 
 | Script | Runs | Task |
@@ -33,7 +41,7 @@ I used Claude Code as a pair programmer. I made the design decisions: the script
 1. Install Python 3.11 or later. Run `pip install pywin32`.
 2. Set `VAULT_PATH` to your vault folder. Optional: set `BLACKBOARD_HOST` and `BLACKBOARD_SENDER`.
 3. Put your Blackboard calendar feed URL in `~/.secrets/blackboard-ics.txt` (Blackboard → Calendar → gear → Get calendar feed). Keep this URL secret, like a password.
-4. Copy `config.example.json` to `config.json` (people aliases for the filer). Make `blackboard/class-map.json`, which maps each gradebook column id to a class and points. See `class-map.example.json`.
+4. Copy `config.example.json` to `config.json` (people aliases for the filer). Make `blackboard/class-map.json`, which maps each gradebook column id to a class and points: run `blackboard/class_map.js` (the instructions are at the top of the file). See `class-map.example.json` for the format.
 5. Schedule the scripts with `pythonw.exe`. It opens no console window, so a closed window cannot stop a run:
    ```
    schtasks /create /tn "today note" /sc minute /mo 15 /tr "pythonw.exe C:\path\posts.py home"
@@ -50,3 +58,5 @@ Run `python -m unittest discover -s tests`. The tests check the assignment-key l
 - The scripts work only with classic Outlook (COM). The new Outlook has no COM.
 - The calendar feed has no class names. Update the class map when professors add items.
 - The scripts are made for one vault layout. The folder names are constants at the top of each script.
+- `filer.py` calls Claude Code at `~/.local/bin/claude.exe`. Change `CLAUDE` if your path is different.
+- `sweep.py` contains my habit names in `HABITS`. Change them to your own.
